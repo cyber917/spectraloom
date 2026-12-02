@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpectraLoom — Every song becomes a haunting</title>
+  <!-- 标题字体 Creepster（Google Fonts）。先用 npmmirror 镜像的同一份字体文件，Google Fonts 作备用且不阻塞渲染 -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Creepster&display=swap" media="print" onload="this.media='all'">
+  <style>
+    @font-face {
+      font-family: 'Creepster';
+      font-style: normal; font-weight: 400; font-display: swap;
+      src: url('https://registry.npmmirror.com/@fontsource/creepster/5.3.0/files/files/creepster-latin-400-normal.woff2') format('woff2'),
+           url('https://cdn.jsdelivr.net/npm/@fontsource/creepster@5.3.0/files/creepster-latin-400-normal.woff2') format('woff2');
+    }
+  </style>
+  <script>
+    // 启动器（普通脚本，立刻执行，不依赖 Three.js）：
+    // 1. 依次尝试多个 CDN，用第一个能下载到的生成 importmap，再加载 main.js；
+    // 2. 引擎就绪前选择的文件先存起来，就绪后由 main.js 接着处理；
+    // 3. 任何报错都显示到页面上，而不是静默失败；
+    // 4. 开场遮罩：点「Enter the haunting」打开选歌窗口，选好后自动播放（这次点击也满足浏览器的自动播放限制）。
+    (function () {
+      var THREE_VERSION = '0.164.1';
+      var CDNS = [
+        'https://registry.npmmirror.com/three/' + THREE_VERSION + '/files/build/three.module.js',
+        'https://cdn.jsdelivr.net/npm/three@' + THREE_VERSION + '/build/three.module.js',
+        'https://unpkg.com/three@' + THREE_VERSION + '/build/three.module.js'
+      ];
+      window.__pendingFiles = {};
+      window.__bootToast = function (msg) {
+        var t = document.getElementById('toast');
+        if (!t) return;
+        t.textContent = msg;
+        t.classList.add('show');
+      };
+      window.addEventListener('error', function (e) { window.__bootToast('Something went wrong: ' + (e.message || e)); });
+      window.addEventListener('unhandledrejection', function (e) { window.__bootToast('Something went wrong: ' + (e.reason && e.reason.message || e.reason)); });
+
+      document.addEventListener('DOMContentLoaded', function () {
+        ['audioFile', 'eventsFile'].forEach(function (id) {
+          document.getElementById(id).addEventListener('change', function (e) {
+            if (window.__vizReady || !e.target.files[0]) return;
+            window.__pendingFiles[id] = e.target.files[0];
+            window.__bootToast('Got “' + e.target.files[0].name + '”. The haunting begins as soon as the 3D engine wakes…');
+          });
+        });
+        document.getElementById('song').textContent = 'Waking the 3D engine…';
+
+        var gate = document.getElementById('gate');
+        var closeGate = function () { gate.classList.add('gone'); };
+        document.getElementById('gateEnter').addEventListener('click', closeGate);
+        document.getElementById('gateSkip').addEventListener('click', closeGate);
+      });
+
+      function tryCdn(i) {
+        if (i >= CDNS.length) {
+          window.__bootToast('Three.js failed to load from every CDN. Check your network and refresh.');
+          return;
+        }
+        var ctrl = new AbortController();
+        var timer = setTimeout(function () { ctrl.abort(); }, 8000);
+        fetch(CDNS[i], { signal: ctrl.signal, mode: 'cors' })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+          .then(function () {
+            clearTimeout(timer);
+            var map = document.createElement('script');
+            map.type = 'importmap';
+            // 本地模块统一加 ?v=时间戳，改了代码刷新就生效，不会被浏览器缓存成旧版本
+            var v = '?v=' + Date.now();
+            var imports = { three: CDNS[i] };
+            ['main', 'audio', 'director', 'rings', 'planet', 'shards', 'shockwave', 'stardust', 'ghosts', 'camera', 'ui'].forEach(function (m) {
+              imports[new URL('./js/' + m + '.js', location.href).href] = './js/' + m + '.js' + v;
+            });
+            map.textContent = JSON.stringify({ imports: imports });
+            document.head.appendChild(map);
+            var main = document.createElement('script');
+            main.type = 'module';
+            main.src = './js/main.js' + v;
+            document.head.appendChild(main);
+          })
+          .catch(function () { clearTimeout(timer); tryCdn(i + 1); });
+      }
+      tryCdn(0);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #050807;
+      --pale: #EAF6F0;
+      --green: #7CFFB2;
+      --purple: #A78BFA;
+      --dim: rgba(234, 246, 240, 0.5);
+      --edge: rgba(124, 255, 178, 0.38);
+      --glass: rgba(6, 14, 11, 0.62);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+    body { font: 12px/1.4 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; color: var(--pale); }
+    canvas { display: block; }
+
+    .ui { transition: opacity 0.4s ease; }
+    body.ui-hidden .ui { opacity: 0 !important; pointer-events: none; }
+    body.ui-hidden { cursor: none; }
+    body.no-info #hud, body.no-info #lyric { opacity: 0; }
+
+    .spooky { font-family: 'Creepster', 'Chiller', fantasy; font-weight: 400; color: var(--green);
+              text-shadow: 0 0 12px rgba(124, 255, 178, 0.55), 0 0 32px rgba(124, 255, 178, 0.25); }
+
+    #brand { position: fixed; top: 18px; left: 26px; pointer-events: none; }
+    #brand h1 { margin: 0; font-size: 44px; line-height: 1; letter-spacing: 0.04em; }
+    #brand p { margin: 6px 0 0; font-size: 12px; letter-spacing: 0.06em; color: var(--dim); }
+
+    #hud { position: fixed; top: 104px; left: 26px; letter-spacing: 0.18em; pointer-events: none; }
+    #song { font-size: 11px; color: var(--dim); }
+    #section { margin-top: 6px; font-size: 13px; font-weight: 500; color: var(--pale); }
+    #mode { position: fixed; top: 24px; right: 26px; font-size: 10px; letter-spacing: 0.2em; color: var(--dim); pointer-events: none; }
+
+    #lyric {
+      position: fixed; left: 50%; bottom: 86px; transform: translateX(-50%);
+      max-width: 70vw; text-align: center; font-size: 15px; letter-spacing: 0.12em;
+      opacity: 0; transition: opacity 0.35s ease; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      text-shadow: 0 0 10px rgba(124, 255, 178, 0.35);
+    }
+    #lyric.show { opacity: 0.85; }
+    #lyric.key { font-weight: 600; opacity: 1; color: var(--green); }
+
+    /* 深色玻璃 + 幽绿描边 */
+    #bar {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+      width: min(900px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
+      padding: 10px 14px; border-radius: 12px;
+      background: var(--glass); border: 1px solid var(--edge);
+      box-shadow: 0 0 22px rgba(124, 255, 178, 0.12), inset 0 0 18px rgba(124, 255, 178, 0.05);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    }
+    .btn, #bar button {
+      appearance: none; border: 1px solid var(--edge); background: rgba(124, 255, 178, 0.04); color: var(--pale);
+      padding: 5px 11px; border-radius: 7px; font: inherit; letter-spacing: 0.06em; cursor: pointer; white-space: nowrap;
+    }
+    .btn:hover, #bar button:hover:not(:disabled) { border-color: var(--green); box-shadow: 0 0 10px rgba(124, 255, 178, 0.3); }
+    #bar button:disabled { opacity: 0.35; cursor: default; }
+    #play { min-width: 64px; }
+    #time { font-variant-numeric: tabular-nums; color: var(--dim); white-space: nowrap; }
+    #seek { flex: 1; min-width: 80px; accent-color: var(--green); height: 2px; }
+    .toggle { display: flex; align-items: center; gap: 4px; color: var(--dim); white-space: nowrap; cursor: pointer; }
+    .toggle input { accent-color: var(--green); margin: 0; }
+    .hint { color: var(--dim); white-space: nowrap; }
+
+    #toast {
+      position: fixed; left: 50%; top: 24px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px;
+      background: var(--glass); border: 1px solid var(--edge); opacity: 0; pointer-events: none;
+      transition: opacity 0.3s ease; max-width: 80vw;
+    }
+    #toast.show { opacity: 1; }
+
+    /* 开场遮罩 */
+    #gate {
+      position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(ellipse at center, rgba(8, 20, 15, 0.78) 0%, rgba(3, 5, 4, 0.96) 70%);
+      transition: opacity 0.9s ease;
+    }
+    #gate.gone { opacity: 0; pointer-events: none; }
+    .gate-inner { text-align: center; max-width: 560px; padding: 24px; }
+    .gate-inner h1 { margin: 0; font-size: 84px; line-height: 1; letter-spacing: 0.04em; }
+    .gate-inner .sub { margin: 14px 0 0; font-size: 15px; letter-spacing: 0.05em; color: var(--pale); }
+    .gate-inner .line { margin: 22px 0 30px; font-size: 13px; letter-spacing: 0.04em; color: var(--dim); }
+    .gate-btn {
+      display: inline-block; padding: 12px 28px; border-radius: 999px; cursor: pointer;
+      font-family: 'Creepster', 'Chiller', fantasy; font-size: 24px; letter-spacing: 0.08em; color: var(--bg);
+      background: var(--green); box-shadow: 0 0 24px rgba(124, 255, 178, 0.55), 0 0 60px rgba(167, 139, 250, 0.25);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .gate-btn:hover { transform: scale(1.04); box-shadow: 0 0 34px rgba(124, 255, 178, 0.8), 0 0 80px rgba(167, 139, 250, 0.35); }
+    #gateSkip { display: block; margin: 16px auto 0; background: none; border: none; color: var(--dim);
+                font: inherit; font-size: 12px; letter-spacing: 0.06em; cursor: pointer; text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div id="brand" class="ui">
+    <h1 class="spooky">SpectraLoom</h1>
+    <p>Every song becomes a haunting — watch its ghost dance.</p>
+  </div>
+  <div id="hud" class="ui">
+    <div id="song">Choose a song to summon its ghost</div>
+    <div id="section">AUTO</div>
+  </div>
+  <div id="mode" class="ui">LIVE AUDIO</div>
+  <div id="lyric" class="ui"></div>
+  <div id="toast" class="ui"></div>
+
+  <div id="bar" class="ui">
+    <label class="btn">Summon a song<input type="file" id="audioFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" hidden></label>
+    <label class="btn">Séance script (events.json)<input type="file" id="eventsFile" accept=".json,application/json" hidden></label>
+    <button id="play" disabled>Play</button>
+    <span id="time">0:00 / 0:00</span>
+    <input type="range" id="seek" min="0" max="1000" value="0" disabled>
+    <label class="toggle"><input type="checkbox" id="showInfo" checked>Section &amp; lyrics</label>
+    <span class="hint">H hides UI</span>
+  </div>
+
+  <div id="gate">
+    <div class="gate-inner">
+      <h1 class="spooky">SpectraLoom</h1>
+      <p class="sub">Every song becomes a haunting — watch its ghost dance.</p>
+      <p class="line">Something restless waits in the fog. Bring it a song, and it will rise.</p>
+      <label class="gate-btn" id="gateEnter" for="audioFile">Enter the haunting</label>
+      <button id="gateSkip">or watch the fog in silence</button>
+    </div>
+  </div>
+</body>
+</html>
